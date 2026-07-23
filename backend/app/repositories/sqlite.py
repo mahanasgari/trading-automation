@@ -215,6 +215,28 @@ class SQLiteRepository:
             )
             self._conn.commit()
 
+    def merge_signal_payload(self, nonce: str, patch: dict[str, Any]) -> None:
+        with self._lock:
+            row = self._conn.execute("SELECT payload_json FROM signals WHERE nonce = ?", (nonce,)).fetchone()
+            if row is None:
+                return
+            try:
+                payload = json.loads(row["payload_json"])
+            except json.JSONDecodeError:
+                payload = {}
+            if not isinstance(payload, dict):
+                payload = {}
+            payload.update(patch)
+            self._conn.execute(
+                "UPDATE signals SET payload_json = ?, updated_at_ms = ? WHERE nonce = ?",
+                (
+                    json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+                    utc_now_ms(),
+                    nonce,
+                ),
+            )
+            self._conn.commit()
+
     def list_signals(self, *, limit: int = 50) -> list[dict[str, Any]]:
         limit = max(1, min(limit, 200))
         with self._lock:
@@ -236,7 +258,8 @@ class SQLiteRepository:
             rows = self._conn.execute(
                 """
                 SELECT id, signal_nonce, strategy, signal, action, symbol, side, quantity,
-                       reference_price, execution_price, order_id, status, pnl, created_at_ms
+                       reference_price, execution_price, order_id, status, pnl, created_at_ms,
+                       raw_response_json
                 FROM trades
                 ORDER BY created_at_ms DESC
                 LIMIT ?

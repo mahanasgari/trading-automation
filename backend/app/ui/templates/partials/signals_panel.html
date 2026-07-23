@@ -1,17 +1,61 @@
 <article class="panel">
-  <div class="table-wrap">
+  <p class="lead muted">Incoming alerts with <strong>planned</strong> size/SL/TP, then <strong>pre-order</strong> (exact), then <strong>filled</strong> details.</p>
+  <div class="table-wrap tall">
     <table>
       <thead>
-        <tr><th>When</th><th>Signal</th><th>Symbol</th><th>Status</th><th>Reason</th><th>TV comment</th></tr>
+        <tr>
+          <th>When</th>
+          <th>Signal</th>
+          <th>Status</th>
+          <th>Planned / Pre-order</th>
+          <th>Filled</th>
+          <th>TV</th>
+        </tr>
       </thead>
       <tbody>
         {% for s in signals %}
         <tr>
-          <td>{{ s.received_at_ms }}</td>
-          <td>{{ s.signal }}</td>
-          <td>{{ s.symbol }}</td>
-          <td>{{ s.status }}</td>
-          <td>{{ s.reason or '—' }}</td>
+          <td class="mono">{{ s.received_at_ms }}</td>
+          <td>
+            <strong>{{ s.signal }}</strong><br/>
+            <span class="muted">{{ s.symbol }}</span><br/>
+            <span class="muted">{{ s.nonce[:12] }}…</span>
+          </td>
+          <td>
+            <span class="pill info">{{ s.status }}</span>
+            {% if s.reason %}<br/><span class="muted">{{ s.reason }}</span>{% endif %}
+          </td>
+          <td class="detail-cell">
+            {% set plan = s.pre_order or s.planned_order %}
+            {% if plan %}
+            <div class="detail-card">
+              <div><span class="muted">side</span> {{ plan.side or plan.intended_side or '—' }}</div>
+              <div><span class="muted">qty</span> {{ plan.quantity or plan.quantity_estimate or '—' }}</div>
+              <div><span class="muted">price</span> {{ plan.reference_price or plan.tv_price or '—' }}</div>
+              <div><span class="muted">notional</span> {{ plan.notional_usdt or plan.notional_usdt_estimate or '—' }}</div>
+              <div><span class="muted">SL/TP</span> {{ plan.stop_loss or '—' }} / {{ plan.take_profit or '—' }}</div>
+              <div><span class="muted">lev/margin</span> {{ plan.leverage or '—' }}x {{ plan.margin_mode or '' }}</div>
+              {% if plan.size_note %}<div class="muted">{{ plan.size_note }}</div>{% endif %}
+              {% if plan.stage %}<div class="muted">stage={{ plan.stage }}</div>{% endif %}
+            </div>
+            {% else %}
+            <span class="muted">—</span>
+            {% endif %}
+          </td>
+          <td class="detail-cell">
+            {% if s.filled_order %}
+            <div class="detail-card ok-card">
+              <div><span class="muted">action</span> {{ s.filled_order.action }}</div>
+              <div><span class="muted">side</span> {{ s.filled_order.side }}</div>
+              <div><span class="muted">qty</span> {{ s.filled_order.quantity }}</div>
+              <div><span class="muted">exec</span> {{ s.filled_order.execution_price or '—' }}</div>
+              <div><span class="muted">order</span> {{ s.filled_order.order_id or '—' }}</div>
+              <div><span class="muted">SL/TP</span> {{ s.filled_order.stop_loss or '—' }} / {{ s.filled_order.take_profit or '—' }}</div>
+            </div>
+            {% else %}
+            <span class="muted">—</span>
+            {% endif %}
+          </td>
           <td>{{ (s.tv_meta.tv_comment if s.tv_meta else None) or '—' }}</td>
         </tr>
         {% else %}

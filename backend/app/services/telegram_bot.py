@@ -4,7 +4,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from app.core.config import Settings
-from app.domain.models import TradeRecord
+from app.domain.models import SignalContract, TradeRecord
 
 if TYPE_CHECKING:
     from app.services.runtime import Runtime
@@ -13,13 +13,52 @@ logger = logging.getLogger(__name__)
 
 
 def format_trade_message(trade: TradeRecord, *, mode: str) -> str:
-    return (
-        f"[{mode.upper()}] {trade.action.value}\n"
-        f"symbol={trade.symbol} side={trade.side.value}\n"
-        f"qty={trade.quantity} ref={trade.reference_price} exec={trade.execution_price}\n"
-        f"order_id={trade.order_id or '-'} status={trade.status}\n"
-        f"nonce={trade.signal_nonce}"
-    )
+    bracket = {}
+    if isinstance(trade.raw_response, dict):
+        bracket = trade.raw_response.get("bracket") or {}
+    lines = [
+        f"[{mode.upper()}] FILLED {trade.action.value}",
+        f"symbol={trade.symbol} side={trade.side.value}",
+        f"qty={trade.quantity}",
+        f"ref={trade.reference_price} exec={trade.execution_price}",
+        f"order_id={trade.order_id or '-'} status={trade.status}",
+        f"nonce={trade.signal_nonce}",
+    ]
+    if bracket.get("stop_loss") is not None:
+        lines.append(f"SL={bracket.get('stop_loss')} TP={bracket.get('take_profit')}")
+    return "\n".join(lines)
+
+
+def format_signal_received_message(signal: SignalContract, planned: dict[str, Any], *, mode: str) -> str:
+    lines = [
+        f"[{mode.upper()}] SIGNAL RECEIVED {signal.signal.value}",
+        f"symbol={signal.symbol} tv_price={signal.price}",
+        f"nonce={signal.nonce}",
+        f"plan: {planned.get('intended_side') or planned.get('note')}",
+        f"type=MARKET leverage={planned.get('leverage')}x margin={planned.get('margin_mode')}",
+        f"size={planned.get('size_note')}",
+    ]
+    if planned.get("quantity_estimate") is not None:
+        lines.append(f"qty_est≈{planned.get('quantity_estimate')} notional_est≈{planned.get('notional_usdt_estimate')}")
+    if planned.get("stop_loss") is not None:
+        lines.append(f"SL≈{planned.get('stop_loss')} TP≈{planned.get('take_profit')} (from TV price)")
+    return "\n".join(lines)
+
+
+def format_pre_order_message(pre_order: dict[str, Any], *, mode: str) -> str:
+    lines = [
+        f"[{mode.upper()}] PRE-ORDER {pre_order.get('action')}",
+        f"symbol={pre_order.get('symbol')} side={pre_order.get('side')}",
+        f"qty={pre_order.get('quantity')} ref={pre_order.get('reference_price')}",
+        f"type=MARKET leverage={pre_order.get('leverage')}x margin={pre_order.get('margin_mode')}",
+    ]
+    if pre_order.get("notional_usdt") is not None:
+        lines.append(f"notional_usdt={pre_order.get('notional_usdt')}")
+    if pre_order.get("stop_loss") is not None:
+        lines.append(f"SL={pre_order.get('stop_loss')} TP={pre_order.get('take_profit')}")
+    if pre_order.get("note"):
+        lines.append(str(pre_order.get("note")))
+    return "\n".join(lines)
 
 
 class TelegramService:
@@ -71,11 +110,18 @@ class TelegramService:
                 return
             snap = await self._runtime.status_snapshot()
             pos = snap["position"]
+            bracket = self._runtime.brackets.active
+            bracket_line = "bracket=none"
+            if bracket is not None:
+                bracket_line = (
+                    f"bracket={bracket.side.value} SL={bracket.stop_loss} TP={bracket.take_profit}"
+                )
             await update.effective_message.reply_text(
                 f"mode={snap['exchange_mode']} paused={snap['paused']}\n"
                 f"queue={snap['queue_depth']} worker={snap['worker_running']}\n"
                 f"position={pos.get('side')} qty={pos.get('quantity')}\n"
-                f"balance={snap['balance'].get('available_balance')}"
+                f"balance={snap['balance'].get('available_balance')}\n"
+                f"{bracket_line}"
             )
 
         async def pause_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -108,11 +154,11 @@ class TelegramService:
             await update.effective_message.reply_text(
                 "Commands (admins):\n"
                 "/help — this list\n"
-                "/status — mode, pause, queue, position\n"
+                "/status — mode, pause, queue, position, bracket\n"
                 "/stop or /pause — stop trading (soft)\n"
                 "/start or /resume — start trading again\n"
                 "/mode — show DEMO/LIVE + how to switch\n"
-                "Order fills are pushed here automatically.\n"
+                "Pushes: signal received → pre-order → filled order.\n"
                 "To kill the whole process on VPS use systemctl stop|start."
             )
 
@@ -150,6 +196,12 @@ class TelegramService:
                 await self._app.bot.send_message(chat_id=admin_id, text=text)
             except Exception:
                 logger.exception("Failed to send Telegram message to %s", admin_id)
+
+    async def notify_signal_received(self, signal: SignalContract, planned: dict[str, Any], *, mode: str) -> None:
+        await self._broadcast(format_signal_received_message(signal, planned, mode=mode))
+
+    async def notify_pre_order(self, pre_order: dict[str, Any], *, mode: str) -> None:
+        await self._broadcast(format_pre_order_message(pre_order, mode=mode))
 
     async def notify_trade(self, trade: TradeRecord, *, mode: str) -> None:
         await self._broadcast(format_trade_message(trade, mode=mode))

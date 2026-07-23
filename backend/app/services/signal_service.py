@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Any
 
 from app.core.config import Settings
 from app.core.exceptions import QueueFullError, SignatureVerificationError
@@ -9,6 +10,7 @@ from app.core.security import verify_webhook_signature
 from app.core.time import signal_age_ms, utc_now_ms
 from app.domain.models import OrderType, QueuedSignal, SignalContract, SignalGateResult
 from app.repositories.sqlite import SQLiteRepository
+from app.services.order_preview import estimate_planned_order
 
 logger = logging.getLogger(__name__)
 
@@ -19,10 +21,12 @@ class SignalService:
         settings: Settings,
         repository: SQLiteRepository,
         queue: asyncio.Queue[QueuedSignal],
+        notifier: Any | None = None,
     ) -> None:
         self.settings = settings
         self.repository = repository
         self.queue = queue
+        self.notifier = notifier
 
     def _business_rule_reject_reason(self, signal: SignalContract, age_ms: int) -> str | None:
         if signal.strategy != self.settings.strategy_name:
@@ -93,6 +97,9 @@ class SignalService:
                 queue_depth=self.queue.qsize(),
             )
 
+        planned = estimate_planned_order(self.settings, signal)
+        self.repository.merge_signal_payload(signal.nonce, {"planned_order": planned})
+
         queued_signal = QueuedSignal(signal=signal, received_at_ms=now_ms, raw_payload=signal.to_repository_payload())
         try:
             self.queue.put_nowait(queued_signal)
@@ -116,12 +123,19 @@ class SignalService:
             level="info",
             source="webhook",
             message=f"Signal accepted: {signal.signal.value}",
-            payload={"nonce": signal.nonce, "symbol": signal.symbol, "signal": signal.signal.value},
+            payload={
+                "nonce": signal.nonce,
+                "symbol": signal.symbol,
+                "signal": signal.signal.value,
+                "planned_order": planned,
+            },
         )
+        if self.notifier is not None:
+            await self.notifier.notify_signal_received(signal, planned, mode=self.settings.exchange_mode)
+
         return SignalGateResult(
             status="received",
             message="Signal accepted for processing",
             nonce=signal.nonce,
             queue_depth=self.queue.qsize(),
         )
-

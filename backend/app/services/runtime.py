@@ -172,6 +172,7 @@ def build_runtime(
     trading_engine = TradingEngine(
         settings, exchange, position_service, repository, notifier=telegram, brackets=brackets
     )
+    signal_service.notifier = telegram
     worker = SignalWorker(queue, trading_engine, repository, is_paused=lambda: False)
     runtime = Runtime(
         settings=settings,

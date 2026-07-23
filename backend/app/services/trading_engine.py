@@ -20,6 +20,7 @@ from app.domain.state_machine import determine_trading_action
 from app.exchange.base import AbstractExchangeAdapter
 from app.repositories.sqlite import SQLiteRepository
 from app.services.brackets import ActiveBracket, BracketManager
+from app.services.order_preview import build_pre_order_detail
 from app.services.position_service import PositionService
 from app.services.sizing import bracket_prices, calculate_contract_quantity, notional_from_balance_pct
 
@@ -182,9 +183,33 @@ class TradingEngine:
             notional = await self._resolve_open_notional()
             quantity = calculate_contract_quantity(notional, reference_price, instrument)
         else:
+            notional = None
             quantity = position_before.quantity
             if quantity <= 0:
                 raise PositionSyncError("position quantity is zero while attempting to close")
+
+        balance_snap = await self.exchange.get_balance()
+        pre_order = build_pre_order_detail(
+            self.settings,
+            signal,
+            action=decision.action,
+            reference_price=reference_price,
+            available_balance=balance_snap.available_balance,
+            instrument=instrument,
+            position_qty=position_before.quantity,
+        )
+        if decision.action in open_actions and notional is not None:
+            pre_order["quantity"] = quantity
+            pre_order["notional_usdt"] = notional
+        self.repository.merge_signal_payload(signal.nonce, {"pre_order": pre_order})
+        self.repository.add_event(
+            level="info",
+            source="engine",
+            message=f"Pre-order {decision.action.value}",
+            payload={"nonce": signal.nonce, "pre_order": pre_order},
+        )
+        if self.notifier is not None:
+            await self.notifier.notify_pre_order(pre_order, mode=self.settings.exchange_mode)
 
         # Closing or reversing clears any active bot-managed bracket first
         if decision.action in {
@@ -321,6 +346,26 @@ class TradingEngine:
                 signal_nonce=signal.nonce,
             )
             bracket_meta = {"stop_loss": stop_loss, "take_profit": take_profit, "entry": entry}
+
+        filled_detail = {
+            "stage": "filled",
+            "action": decision.action.value,
+            "symbol": signal.symbol,
+            "side": final_side.value,
+            "quantity": quantity,
+            "reference_price": reference_price,
+            "execution_price": final_order.execution_price if final_order else None,
+            "order_id": final_order.order_id if final_order else None,
+            "status": final_order.status if final_order else "filled",
+            "leverage": self.settings.leverage,
+            "margin_mode": self.settings.margin_mode,
+            "order_type": "MARKET",
+            "exchange_mode": self.settings.exchange_mode,
+            "stop_loss": (bracket_meta or {}).get("stop_loss"),
+            "take_profit": (bracket_meta or {}).get("take_profit"),
+            "nonce": signal.nonce,
+        }
+        self.repository.merge_signal_payload(signal.nonce, {"filled_order": filled_detail})
 
         if final_order is not None and final_order.raw.get("pnl") is not None:
             try:

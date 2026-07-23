@@ -6,7 +6,7 @@
       <span class="badge {{ 'paused' if summary.paused else 'running' }}">{{ 'PAUSED' if summary.paused else 'RUNNING' }}</span>
     </div>
     <h2 class="headline">{{ summary.headline }}</h2>
-    <p class="muted">Queue {{ summary.queue_depth }} · size {{ summary.order_size_usdt }} USDT · leverage {{ summary.leverage }}x</p>
+    <p class="muted">Queue {{ summary.queue_depth }} · {{ summary.order_size_mode }}{% if summary.order_size_mode == 'balance_pct' %} {{ summary.order_size_balance_pct }}%{% else %} {{ summary.order_size_usdt }} USDT{% endif %} · leverage {{ summary.leverage }}x · {{ summary.margin_mode }}</p>
     <div class="lights">
       {% for name, state in summary.checks.items() %}
       <div class="light"><span class="dot {{ state }}"></span> {{ name }}</div>
@@ -26,6 +26,9 @@
       <div><dt>Qty</dt><dd>{{ summary.position.quantity }}</dd></div>
       <div><dt>Entry</dt><dd>{{ summary.position.entry_price or '—' }}</dd></div>
     </dl>
+    {% if summary.active_bracket %}
+    <p class="muted">SL {{ summary.active_bracket.stop_loss }} · TP {{ summary.active_bracket.take_profit }}</p>
+    {% endif %}
   </article>
   <article class="panel">
     <h3>Balance</h3>

@@ -2,7 +2,7 @@
 {% block title %}Signals · LBank Bot{% endblock %}
 {% block heading %}Signals{% endblock %}
 {% block content %}
-<p class="lead">Incoming TradingView / webhook messages. <a href="/ui/docs/webhook">Webhook docs</a></p>
+<p class="lead">Incoming TradingView messages with planned size/SL/TP, exact pre-order, and filled details. <a href="/ui/docs/webhook">Webhook docs</a></p>
 <section
   hx-get="/api/dashboard/signals-panel"
   hx-trigger="load, every 4s"

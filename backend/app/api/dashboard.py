@@ -294,7 +294,12 @@ async def dashboard_signals(request: Request, limit: int = 40) -> dict:
             payload = json.loads(row.get("payload_json") or "{}")
         except json.JSONDecodeError:
             payload = {}
-        item["tv_meta"] = payload.get("tv_meta") if isinstance(payload, dict) else None
+        if not isinstance(payload, dict):
+            payload = {}
+        item["tv_meta"] = payload.get("tv_meta")
+        item["planned_order"] = payload.get("planned_order")
+        item["pre_order"] = payload.get("pre_order")
+        item["filled_order"] = payload.get("filled_order")
         enriched.append(item)
     return {"items": enriched}
 
@@ -302,7 +307,20 @@ async def dashboard_signals(request: Request, limit: int = 40) -> dict:
 @router.get("/api/dashboard/trades")
 async def dashboard_trades(request: Request, limit: int = 40) -> dict:
     require_ui_auth(request)
-    return {"items": _runtime(request).repository.list_trades(limit=limit)}
+    rows = _runtime(request).repository.list_trades(limit=limit)
+    enriched = []
+    for row in rows:
+        item = dict(row)
+        try:
+            raw = json.loads(row.get("raw_response_json") or "{}")
+        except json.JSONDecodeError:
+            raw = {}
+        if not isinstance(raw, dict):
+            raw = {}
+        item["raw_response"] = raw
+        item["bracket"] = raw.get("bracket") if isinstance(raw.get("bracket"), dict) else None
+        enriched.append(item)
+    return {"items": enriched}
 
 
 @router.get("/api/dashboard/events")
@@ -406,11 +424,30 @@ async def orders_panel(request: Request) -> HTMLResponse:
     require_ui_auth(request)
     runtime = _runtime(request)
     snap = await runtime.status_snapshot()
-    trades = runtime.repository.list_trades(limit=50)
+    trades = (await dashboard_trades(request, limit=50))["items"]
+    bracket = runtime.brackets.active
     return templates.TemplateResponse(
         request,
         "partials/orders_panel.html",
-        {"position": snap["position"], "balance": snap["balance"], "trades": trades},
+        {
+            "position": snap["position"],
+            "balance": snap["balance"],
+            "trades": trades,
+            "active_bracket": None
+            if bracket is None
+            else {
+                "side": bracket.side.value,
+                "entry_price": bracket.entry_price,
+                "stop_loss": bracket.stop_loss,
+                "take_profit": bracket.take_profit,
+            },
+            "settings": {
+                "leverage": runtime.settings.leverage,
+                "margin_mode": runtime.settings.margin_mode,
+                "order_size_mode": runtime.settings.order_size_mode,
+                "order_size_balance_pct": runtime.settings.order_size_balance_pct,
+            },
+        },
     )
 
 
