@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Docs · LBank Bot{% endblock %}
+{% block heading %}Docs{% endblock %}
+{% block content %}
+<p class="lead">Full platform handbook — same guides as the <code>docs/</code> folder, readable here.</p>
+<div class="docs-topics">
+  {% for topic, items in topics.items() %}
+  <section class="docs-topic">
+    <h2>{{ topic }}</h2>
+    <div class="docs-grid">
+      {% for entry in items %}
+      <a class="docs-card" href="/ui/docs/{{ entry.slug }}">
+        <strong>{{ entry.title }}</strong>
+        <span>{{ entry.summary }}</span>
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

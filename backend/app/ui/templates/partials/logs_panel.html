@@ -1,0 +1,21 @@
+<article class="panel">
+  <div class="table-wrap tall">
+    <table>
+      <thead>
+        <tr><th>When</th><th>Level</th><th>Source</th><th>Message</th></tr>
+      </thead>
+      <tbody>
+        {% for e in events %}
+        <tr class="lvl-{{ e.level }}">
+          <td>{{ e.created_at_ms }}</td>
+          <td><span class="pill {{ e.level }}">{{ e.level }}</span></td>
+          <td>{{ e.source }}</td>
+          <td>{{ e.message }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="muted">Log is empty. Activity will appear here.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</article>

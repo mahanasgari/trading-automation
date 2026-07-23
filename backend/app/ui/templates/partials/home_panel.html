@@ -1,0 +1,39 @@
+{% set mode = summary.exchange_mode|upper %}
+<div class="grid home-grid">
+  <article class="panel hero">
+    <div class="badges">
+      <span class="badge {{ 'live' if mode == 'LIVE' else 'mock' }}">{{ mode }}</span>
+      <span class="badge {{ 'paused' if summary.paused else 'running' }}">{{ 'PAUSED' if summary.paused else 'RUNNING' }}</span>
+    </div>
+    <h2 class="headline">{{ summary.headline }}</h2>
+    <p class="muted">Queue {{ summary.queue_depth }} · size {{ summary.order_size_usdt }} USDT · leverage {{ summary.leverage }}x</p>
+    <div class="lights">
+      {% for name, state in summary.checks.items() %}
+      <div class="light"><span class="dot {{ state }}"></span> {{ name }}</div>
+      {% endfor %}
+    </div>
+    <div class="actions">
+      <button hx-post="/api/dashboard/pause" hx-swap="none" hx-on::after-request="htmx.trigger('#home-panel','htmx:load')">Pause</button>
+      <button class="secondary" hx-post="/api/dashboard/resume" hx-swap="none" hx-on::after-request="htmx.trigger('#home-panel','htmx:load')">Resume</button>
+      <a class="button-link" href="/ui/setup">Setup wizard</a>
+      <a class="button-link secondary" href="/ui/mode">Demo / Live</a>
+    </div>
+  </article>
+  <article class="panel">
+    <h3>Open position</h3>
+    <dl>
+      <div><dt>Side</dt><dd>{{ summary.position.side }}</dd></div>
+      <div><dt>Qty</dt><dd>{{ summary.position.quantity }}</dd></div>
+      <div><dt>Entry</dt><dd>{{ summary.position.entry_price or '—' }}</dd></div>
+    </dl>
+  </article>
+  <article class="panel">
+    <h3>Balance</h3>
+    <dl>
+      <div><dt>Available</dt><dd>{{ summary.balance.available_balance }}</dd></div>
+      <div><dt>Equity</dt><dd>{{ summary.balance.equity }}</dd></div>
+      <div><dt>uPnL</dt><dd>{{ summary.balance.unrealized_pnl }}</dd></div>
+    </dl>
+  </article>
+</div>
+<p class="muted counts">Signals processed {{ summary.signals_processed }} · failed {{ summary.signals_failed }} · queued {{ summary.signals_queued }}</p>

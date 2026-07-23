@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Demo / Live · LBank Bot{% endblock %}
+{% block heading %}Demo ↔ Live switcher{% endblock %}
+{% block content %}
+<section class="panel warn-panel">
+  <h2>Read this first</h2>
+  <ul>
+    <li><strong>DEMO (mock)</strong> = fake money. Safe for learning.</li>
+    <li><strong>LIVE</strong> = real money on LBank. Start with a tiny size.</li>
+    <li>Changing mode saves a file, then you must <strong>restart</strong> the bot.</li>
+  </ul>
+  <p><a href="/ui/docs/demo-to-live">Docs: DEMO ↔ LIVE</a> · <a href="/ui/docs/lbank-api">LBank API</a></p>
+</section>
+
+<section class="panel">
+  <p>Current running mode: <span class="badge {{ 'live' if current_mode == 'live' else 'mock' }}">{{ current_mode|upper }}</span></p>
+  <p>LBank keys in .env: {% if has_keys %}<span class="dot ok"></span> present{% else %}<span class="dot warn"></span> missing{% endif %}</p>
+  <p>Webhook secret: {% if webhook_ok %}<span class="dot ok"></span> custom{% else %}<span class="dot warn"></span> still default — change it before LIVE{% endif %}</p>
+
+  <div class="actions">
+    <button id="btn-mock" class="secondary" type="button">Switch to DEMO</button>
+    <button id="btn-live" type="button">Switch to LIVE</button>
+    {% if allow_ui_restart %}
+    <button id="btn-restart" class="danger" type="button">Restart bot now</button>
+    {% else %}
+    <p class="hint">To enable the Restart button, set <code>ALLOW_UI_RESTART=true</code> in .env (optional). Otherwise close the terminal and start the bot again.</p>
+    {% endif %}
+  </div>
+  <p id="mode-msg" class="muted"></p>
+</section>
+
+<section class="panel">
+  <h3>After you click Switch</h3>
+  <ol>
+    <li>Stop the bot (Ctrl+C in the terminal) or click Restart if enabled.</li>
+    <li>Start again: <code>python -m uvicorn app.main:app --reload</code></li>
+    <li>Refresh this page — the badge must match what you chose.</li>
+    <li>For LIVE: send one tiny trade, then close it. Watch Orders + Logs.</li>
+  </ol>
+</section>
+
+<script>
+async function setMode(mode) {
+  const msg = document.getElementById('mode-msg');
+  msg.textContent = 'Saving…';
+  const res = await fetch('/api/dashboard/mode', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({mode})
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    msg.textContent = data.detail || 'Failed';
+    msg.className = 'error';
+    return;
+  }
+  msg.className = 'ok';
+  msg.textContent = data.message + ' Requested: ' + data.requested_mode + '.';
+}
+document.getElementById('btn-mock').onclick = () => setMode('mock');
+document.getElementById('btn-live').onclick = () => {
+  if (!confirm('LIVE uses real money. Are you sure?')) return;
+  setMode('live');
+};
+const restart = document.getElementById('btn-restart');
+if (restart) {
+  restart.onclick = async () => {
+    if (!confirm('Restart the bot process now?')) return;
+    const res = await fetch('/api/dashboard/restart', {method: 'POST'});
+    const data = await res.json();
+    document.getElementById('mode-msg').textContent = data.message || data.detail || 'Restarting…';
+  };
+}
+</script>
+{% endblock %}

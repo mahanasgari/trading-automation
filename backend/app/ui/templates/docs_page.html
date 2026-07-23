@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ entry.title }} · Docs{% endblock %}
+{% block heading %}{{ entry.title }}{% endblock %}
+{% block content %}
+<div class="docs-layout">
+  <aside class="docs-sidebar">
+    <p class="eyebrow">Guides</p>
+    <ul>
+      {% for d in all_docs %}
+      <li><a class="{{ 'active' if d.slug == entry.slug else '' }}" href="/ui/docs/{{ d.slug }}">{{ d.title }}</a></li>
+      {% endfor %}
+    </ul>
+    <p><a class="button-link secondary" href="/ui/docs">All docs</a></p>
+  </aside>
+  <article class="docs-prose">
+    <p class="muted">{{ entry.topic }} · {{ entry.summary }}</p>
+    {{ html_body | safe }}
+  </article>
+</div>
+{% endblock %}

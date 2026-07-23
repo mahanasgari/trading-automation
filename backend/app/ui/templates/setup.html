@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Setup · LBank Bot{% endblock %}
+{% block heading %}Setup wizard{% endblock %}
+{% block content %}
+<p class="lead">Follow these steps. Each step links into <a href="/ui/docs">Docs</a> for the full guide.</p>
+<ol class="wizard">
+  <li>
+    <h3>1. Secrets in the .env file</h3>
+    <p>Open the file <code>backend/.env</code> with Notepad.</p>
+    <p>Change these three lines (make up long passwords):</p>
+    <pre>WEBHOOK_SECRET=my-long-secret-123
+OPS_TOKEN=my-ops-password-456
+EXCHANGE_MODE=mock</pre>
+    <p class="ok">Keep <code>EXCHANGE_MODE=mock</code> until you finish testing.</p>
+    <p><a href="/ui/docs/start-here">Docs: START HERE</a> · <a href="/ui/docs/env-checklist">Production .env checklist</a></p>
+  </li>
+  <li>
+    <h3>2. Start the bot</h3>
+    <p>In a terminal, run:</p>
+    <pre>cd backend
+python -m uvicorn app.main:app --reload</pre>
+    <p>You should see text like <code>Uvicorn running on http://127.0.0.1:8000</code>.</p>
+    <p><a href="/ui/docs/backend-readme">Docs: Backend README</a></p>
+  </li>
+  <li>
+    <h3>3. Open this website</h3>
+    <p>Go to <a href="/ui">/ui</a> and log in with your <code>OPS_TOKEN</code> (or <code>WEBHOOK_SECRET</code>).</p>
+    <p><a href="/ui/docs/ui">Docs: Website UI</a> · <a href="/ui/docs/picture-guide">Picture guide</a></p>
+  </li>
+  <li>
+    <h3>4. Email vs webhook</h3>
+    <p>Your TradingView <strong>email</strong> is only for logging into TradingView. Trades come from the <strong>webhook</strong>.</p>
+    <p><a href="/ui/docs/email">Docs: Email &amp; your account</a></p>
+  </li>
+  <li>
+    <h3>5. TradingView webhook</h3>
+    <p>In TradingView alert → Webhook URL, paste:</p>
+    <pre>https://YOUR_PUBLIC_HTTPS_DOMAIN/signal?token=YOUR_WEBHOOK_SECRET</pre>
+    <p>On your PC only, use a tunnel (ngrok) because TradingView cannot call localhost.</p>
+    <p>Alert message JSON (copy exactly):</p>
+    <pre>{% raw %}{
+  "ticker":"{{ticker}}",
+  "action":"{{strategy.order.action}}",
+  "position":"{{strategy.market_position}}",
+  "size":"{{strategy.position_size}}",
+  "price":"{{strategy.order.price}}",
+  "comment":"{{strategy.order.comment}}"
+}{% endraw %}</pre>
+    <p>This bot expects symbol <strong>{{ symbol }}</strong> and strategy name <strong>{{ strategy }}</strong>.</p>
+    <p><a href="/ui/docs/webhook">Docs: TradingView webhook</a> · <a href="/ui/docs/vps">VPS deploy</a></p>
+  </li>
+  <li>
+    <h3>6. Telegram (optional)</h3>
+    <p>In <code>.env</code> set <code>TELEGRAM_ENABLED=true</code>, bot token, and your numeric user id. Restart the bot.</p>
+    <p>Phone commands: <code>/stop</code> pause trading, <code>/start</code> resume, plus order push logs.</p>
+    <p><a href="/ui/docs/telegram">Docs: Telegram</a></p>
+  </li>
+  <li>
+    <h3>7. LBank API (only for LIVE later)</h3>
+    <p>Add API key/secret when you are ready for real money.</p>
+    <p><a href="/ui/docs/lbank-api">Docs: LBank API</a></p>
+  </li>
+  <li>
+    <h3>8. First DEMO test</h3>
+    <p>Stay on <strong>DEMO</strong>. Fire one TradingView alert. Then open <a href="/ui/orders">Orders</a>, <a href="/ui/signals">Signals</a>, and <a href="/ui/logs">Logs</a>.</p>
+    <p>When DEMO looks good, open <a href="/ui/mode">Demo / Live</a>.</p>
+    <p><a href="/ui/docs/demo-to-live">Docs: DEMO ↔ LIVE</a></p>
+  </li>
+</ol>
+<p>
+  <a class="button-link" href="/ui">Back to Home</a>
+  <a class="button-link secondary" href="/ui/docs">Open Docs hub</a>
+</p>
+{% endblock %}

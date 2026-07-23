@@ -1,0 +1,23 @@
+<article class="panel">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>When</th><th>Signal</th><th>Symbol</th><th>Status</th><th>Reason</th><th>TV comment</th></tr>
+      </thead>
+      <tbody>
+        {% for s in signals %}
+        <tr>
+          <td>{{ s.received_at_ms }}</td>
+          <td>{{ s.signal }}</td>
+          <td>{{ s.symbol }}</td>
+          <td>{{ s.status }}</td>
+          <td>{{ s.reason or '—' }}</td>
+          <td>{{ (s.tv_meta.tv_comment if s.tv_meta else None) or '—' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="muted">No signals yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</article>

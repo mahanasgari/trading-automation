@@ -1,0 +1,30 @@
+<div class="status-grid">
+  {% for name, state in system.checks.items() %}
+  <article class="panel status-card">
+    <div class="dot {{ state }}"></div>
+    <h3>{{ name|capitalize }}</h3>
+    <p class="muted">
+      {% if name == 'webhook' %}Ready to receive TradingView alerts{% endif %}
+      {% if name == 'worker' %}Processes the signal queue{% endif %}
+      {% if name == 'exchange' %}Connected to mock or LBank{% endif %}
+      {% if name == 'database' %}Saves history on disk{% endif %}
+      {% if name == 'telegram' %}Optional remote control{% endif %}
+    </p>
+    <p class="state-label">{{ state|upper }}</p>
+  </article>
+  {% endfor %}
+</div>
+<article class="panel">
+  <h3>Details</h3>
+  <dl>
+    <div><dt>Mode</dt><dd>{{ system.exchange_mode }}</dd></div>
+    <div><dt>Paused</dt><dd>{{ system.paused }}</dd></div>
+    <div><dt>Worker running</dt><dd>{{ system.worker_running }}</dd></div>
+    <div><dt>Queue depth</dt><dd>{{ system.queue_depth }}</dd></div>
+    <div><dt>Last signal</dt><dd>{{ system.last_signal_at_ms or '—' }}</dd></div>
+    <div><dt>Last trade</dt><dd>{{ system.last_trade_at_ms or '—' }}</dd></div>
+    <div><dt>Last error</dt><dd>{{ system.last_error or '—' }}</dd></div>
+    <div><dt>Telegram enabled</dt><dd>{{ system.telegram_enabled }}</dd></div>
+    <div><dt>Telegram running</dt><dd>{{ system.telegram_running }}</dd></div>
+  </dl>
+</article>

@@ -1,0 +1,42 @@
+<div class="grid two">
+  <article class="panel">
+    <h3>Open position (now)</h3>
+    <dl>
+      <div><dt>Side</dt><dd>{{ position.side }}</dd></div>
+      <div><dt>Quantity</dt><dd>{{ position.quantity }}</dd></div>
+      <div><dt>Entry</dt><dd>{{ position.entry_price or '—' }}</dd></div>
+      <div><dt>Mark</dt><dd>{{ position.mark_price or '—' }}</dd></div>
+    </dl>
+    <h4>Balance</h4>
+    <dl>
+      <div><dt>Available</dt><dd>{{ balance.available_balance }}</dd></div>
+      <div><dt>Wallet</dt><dd>{{ balance.wallet_balance }}</dd></div>
+      <div><dt>uPnL</dt><dd>{{ balance.unrealized_pnl }}</dd></div>
+    </dl>
+  </article>
+  <article class="panel">
+    <h3>Order history</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>When</th><th>Action</th><th>Side</th><th>Qty</th><th>Price</th><th>Order ID</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          {% for t in trades %}
+          <tr>
+            <td>{{ t.created_at_ms }}</td>
+            <td>{{ t.action }}</td>
+            <td>{{ t.side }}</td>
+            <td>{{ t.quantity }}</td>
+            <td>{{ t.execution_price or t.reference_price }}</td>
+            <td>{{ t.order_id or '—' }}</td>
+            <td>{{ t.status }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" class="muted">No orders yet. Send a DEMO TradingView alert first.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+</div>

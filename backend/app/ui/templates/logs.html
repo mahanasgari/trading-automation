@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Logs · LBank Bot{% endblock %}
+{% block heading %}Full log{% endblock %}
+{% block content %}
+<p class="lead">Everything important the bot did — newest first. Telegram also pushes order logs. <a href="/ui/docs/telegram">Telegram docs</a></p>
+<section
+  hx-get="/api/dashboard/logs-panel"
+  hx-trigger="load, every 3s"
+  hx-swap="innerHTML"
+>
+  <p class="muted">Loading logs…</p>
+</section>
+{% endblock %}

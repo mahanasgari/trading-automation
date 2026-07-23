@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Status · LBank Bot{% endblock %}
+{% block heading %}System status{% endblock %}
+{% block content %}
+<p class="lead">Green = OK. Yellow = caution. Red = problem. Same in DEMO and LIVE. <a href="/ui/docs/ui">UI docs</a></p>
+<section
+  hx-get="/api/dashboard/status-panel"
+  hx-trigger="load, every 4s"
+  hx-swap="innerHTML"
+>
+  <p class="muted">Loading status…</p>
+</section>
+{% endblock %}

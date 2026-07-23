@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Home · LBank Bot{% endblock %}
+{% block heading %}Home{% endblock %}
+{% block content %}
+<section
+  id="home-panel"
+  hx-get="/api/dashboard/home-panel"
+  hx-trigger="load, every 3s"
+  hx-swap="innerHTML"
+>
+  <p class="muted">Loading…</p>
+</section>
+{% endblock %}

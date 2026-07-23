@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}LBank Bot{% endblock %}</title>
+  <link rel="stylesheet" href="/ui/static/styles.css" />
+  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <p class="eyebrow">LBank Trading Bot</p>
+      <strong>{% block heading %}Console{% endblock %}</strong>
+    </div>
+    {% if authed is not defined or authed %}
+    <nav class="nav">
+      <a href="/ui" class="{{ 'active' if active == 'home' else '' }}">Home</a>
+      <a href="/ui/status" class="{{ 'active' if active == 'status' else '' }}">Status</a>
+      <a href="/ui/orders" class="{{ 'active' if active == 'orders' else '' }}">Orders</a>
+      <a href="/ui/signals" class="{{ 'active' if active == 'signals' else '' }}">Signals</a>
+      <a href="/ui/logs" class="{{ 'active' if active == 'logs' else '' }}">Logs</a>
+      <a href="/ui/setup" class="{{ 'active' if active == 'setup' else '' }}">Setup</a>
+      <a href="/ui/mode" class="{{ 'active' if active == 'mode' else '' }}">Demo / Live</a>
+      <a href="/ui/docs" class="{{ 'active' if active == 'docs' else '' }}">Docs</a>
+      <form method="post" action="/ui/logout" class="inline"><button type="submit" class="ghost">Logout</button></form>
+    </nav>
+    {% endif %}
+  </header>
+  {% if authed is not defined or authed %}
+  {% if mode is defined %}
+  <div class="mode-banner {{ 'live' if (is_live is defined and is_live) or mode == 'live' else 'demo' }}">
+    {% if (is_live is defined and is_live) or mode == 'live' %}
+      <strong>LIVE</strong> — real money on LBank. Watch Orders and Logs closely.
+    {% else %}
+      <strong>DEMO</strong> — fake money (mock). Safe for testing webhook and UI.
+    {% endif %}
+    <a href="/ui/mode">Switch mode</a>
+    <a href="/ui/docs">Read docs</a>
+  </div>
+  {% endif %}
+  {% endif %}
+  <main class="main">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
