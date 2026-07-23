@@ -19,8 +19,9 @@ from app.domain.models import (
 from app.domain.state_machine import determine_trading_action
 from app.exchange.base import AbstractExchangeAdapter
 from app.repositories.sqlite import SQLiteRepository
+from app.services.brackets import ActiveBracket, BracketManager
 from app.services.position_service import PositionService
-from app.services.sizing import calculate_contract_quantity
+from app.services.sizing import bracket_prices, calculate_contract_quantity, notional_from_balance_pct
 
 logger = logging.getLogger(__name__)
 
@@ -33,12 +34,14 @@ class TradingEngine:
         position_service: PositionService,
         repository: SQLiteRepository,
         notifier: Any | None = None,
+        brackets: BracketManager | None = None,
     ) -> None:
         self.settings = settings
         self.exchange = exchange
         self.position_service = position_service
         self.repository = repository
         self.notifier = notifier
+        self.brackets = brackets or BracketManager()
 
     def _direction_price(self, current_side: PositionSide, action: TradingAction, snapshot_bid: float | None, snapshot_ask: float | None) -> float | None:
         if action in {TradingAction.OPEN_LONG, TradingAction.REVERSE_TO_LONG}:
@@ -93,6 +96,50 @@ class TradingEngine:
             created_at_ms=utc_now_ms(),
         )
 
+    async def _resolve_open_notional(self) -> float:
+        if self.settings.order_size_mode == "fixed":
+            return self.settings.order_size_usdt
+        balance = await self.exchange.get_balance()
+        try:
+            return notional_from_balance_pct(balance.available_balance, self.settings.order_size_balance_pct)
+        except OrderSizingError:
+            if self.settings.order_size_usdt > 0:
+                logger.warning(
+                    "balance_pct sizing failed (available=%s); falling back to ORDER_SIZE_USDT=%s",
+                    balance.available_balance,
+                    self.settings.order_size_usdt,
+                )
+                return self.settings.order_size_usdt
+            raise
+
+    def _arm_bracket(
+        self,
+        *,
+        symbol: str,
+        side: PositionSide,
+        entry_price: float,
+        price_tick: float,
+        signal_nonce: str,
+    ) -> tuple[float, float]:
+        stop_loss, take_profit = bracket_prices(
+            side,
+            entry_price,
+            stop_loss_pct=self.settings.stop_loss_pct,
+            take_profit_pct=self.settings.take_profit_pct,
+            price_tick=price_tick,
+        )
+        self.brackets.set(
+            ActiveBracket(
+                symbol=symbol,
+                side=side,
+                entry_price=entry_price,
+                stop_loss=stop_loss,
+                take_profit=take_profit,
+                signal_nonce=signal_nonce,
+            )
+        )
+        return stop_loss, take_profit
+
     async def process_signal(self, signal: SignalContract) -> TradingOutcome:
         position_before = await self.position_service.refresh_position(signal.symbol)
         decision = determine_trading_action(position_before.side, signal.signal)
@@ -125,25 +172,69 @@ class TradingEngine:
                 position_after=self._position_to_dict(position_before),
             )
 
-        if decision.action in {TradingAction.OPEN_LONG, TradingAction.OPEN_SHORT, TradingAction.REVERSE_TO_LONG, TradingAction.REVERSE_TO_SHORT}:
-            quantity = calculate_contract_quantity(self.settings.order_size_usdt, reference_price, instrument)
+        open_actions = {
+            TradingAction.OPEN_LONG,
+            TradingAction.OPEN_SHORT,
+            TradingAction.REVERSE_TO_LONG,
+            TradingAction.REVERSE_TO_SHORT,
+        }
+        if decision.action in open_actions:
+            notional = await self._resolve_open_notional()
+            quantity = calculate_contract_quantity(notional, reference_price, instrument)
         else:
             quantity = position_before.quantity
             if quantity <= 0:
                 raise PositionSyncError("position quantity is zero while attempting to close")
 
+        # Closing or reversing clears any active bot-managed bracket first
+        if decision.action in {
+            TradingAction.CLOSE_LONG,
+            TradingAction.CLOSE_SHORT,
+            TradingAction.REVERSE_TO_LONG,
+            TradingAction.REVERSE_TO_SHORT,
+        }:
+            self.brackets.clear()
+
         raw_responses: dict[str, Any] = {}
         pnl: float | None = None
         final_order: OrderExecutionResult | None = None
         final_side = PositionSide.FLAT
+        bracket_meta: dict[str, float] | None = None
+
+        async def _open(side: PositionSide) -> OrderExecutionResult:
+            nonlocal bracket_meta
+            entry = reference_price
+            stop_loss, take_profit = bracket_prices(
+                side,
+                entry,
+                stop_loss_pct=self.settings.stop_loss_pct,
+                take_profit_pct=self.settings.take_profit_pct,
+                price_tick=instrument.price_tick,
+            )
+            bracket_meta = {"stop_loss": stop_loss, "take_profit": take_profit, "entry": entry}
+            if side == PositionSide.LONG:
+                return await self.exchange.open_long(
+                    signal.symbol,
+                    quantity,
+                    reference_price=reference_price,
+                    stop_loss_price=stop_loss,
+                    take_profit_price=take_profit,
+                )
+            return await self.exchange.open_short(
+                signal.symbol,
+                quantity,
+                reference_price=reference_price,
+                stop_loss_price=stop_loss,
+                take_profit_price=take_profit,
+            )
 
         if decision.action == TradingAction.OPEN_LONG:
-            final_order = await self.exchange.open_long(signal.symbol, quantity, reference_price=reference_price)
+            final_order = await _open(PositionSide.LONG)
             if not final_order.success:
                 raise ExchangeError(final_order.message or "failed to open long")
             final_side = PositionSide.LONG
         elif decision.action == TradingAction.OPEN_SHORT:
-            final_order = await self.exchange.open_short(signal.symbol, quantity, reference_price=reference_price)
+            final_order = await _open(PositionSide.SHORT)
             if not final_order.success:
                 raise ExchangeError(final_order.message or "failed to open short")
             final_side = PositionSide.SHORT
@@ -165,7 +256,7 @@ class TradingEngine:
             post_close = await self.position_service.refresh_position(signal.symbol)
             if not post_close.is_flat:
                 raise PositionSyncError("position did not flatten before opening long")
-            open_result = await self.exchange.open_long(signal.symbol, quantity, reference_price=reference_price)
+            open_result = await _open(PositionSide.LONG)
             if not open_result.success:
                 logger.error(
                     "Reverse to long failed after close nonce=%s; position left FLAT — manual recovery may be required",
@@ -185,7 +276,7 @@ class TradingEngine:
             post_close = await self.position_service.refresh_position(signal.symbol)
             if not post_close.is_flat:
                 raise PositionSyncError("position did not flatten before opening short")
-            open_result = await self.exchange.open_short(signal.symbol, quantity, reference_price=reference_price)
+            open_result = await _open(PositionSide.SHORT)
             if not open_result.success:
                 logger.error(
                     "Reverse to short failed after close nonce=%s; position left FLAT — manual recovery may be required",
@@ -220,11 +311,25 @@ class TradingEngine:
         if decision.action == TradingAction.REVERSE_TO_SHORT and position_after.side != PositionSide.SHORT:
             raise PositionSyncError("position did not sync to short after reverse")
 
+        if final_side in {PositionSide.LONG, PositionSide.SHORT} and bracket_meta is not None:
+            entry = float(final_order.execution_price or bracket_meta["entry"]) if final_order else bracket_meta["entry"]
+            stop_loss, take_profit = self._arm_bracket(
+                symbol=signal.symbol,
+                side=final_side,
+                entry_price=entry,
+                price_tick=instrument.price_tick,
+                signal_nonce=signal.nonce,
+            )
+            bracket_meta = {"stop_loss": stop_loss, "take_profit": take_profit, "entry": entry}
+
         if final_order is not None and final_order.raw.get("pnl") is not None:
             try:
                 pnl = float(final_order.raw["pnl"])
             except (TypeError, ValueError):
                 pnl = None
+        trade_raw = {**raw_responses, "final": final_order.model_dump(mode="json") if final_order else {}}
+        if bracket_meta:
+            trade_raw["bracket"] = bracket_meta
         trade = self._build_trade_record(
             signal=signal,
             action=decision.action,
@@ -237,7 +342,7 @@ class TradingEngine:
             order_id=final_order.order_id if final_order else None,
             status=final_order.status if final_order else "filled",
             pnl=pnl,
-            raw_response={**raw_responses, "final": final_order.model_dump(mode="json") if final_order else {}},
+            raw_response=trade_raw,
         )
         self.repository.save_trade(trade)
         self.repository.add_event(
@@ -250,15 +355,17 @@ class TradingEngine:
                 "order_id": trade.order_id,
                 "quantity": trade.quantity,
                 "status": trade.status,
+                "bracket": bracket_meta,
             },
         )
 
         logger.info(
-            "Processed signal nonce=%s action=%s status=%s order_id=%s",
+            "Processed signal nonce=%s action=%s status=%s order_id=%s bracket=%s",
             signal.nonce,
             decision.action.value,
             trade.status,
             trade.order_id,
+            bracket_meta,
         )
 
         if self.notifier is not None:
@@ -274,4 +381,3 @@ class TradingEngine:
             position_before=self._position_to_dict(position_before),
             position_after=self._position_to_dict(position_after),
         )
-

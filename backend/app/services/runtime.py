@@ -11,6 +11,8 @@ from app.exchange.base import AbstractExchangeAdapter
 from app.exchange.lbank import LBankExchangeAdapter
 from app.exchange.mock import MockExchangeAdapter
 from app.repositories.sqlite import SQLiteRepository
+from app.services.bracket_watcher import BracketWatcher
+from app.services.brackets import BracketManager
 from app.services.position_service import PositionService
 from app.services.signal_service import SignalService
 from app.services.telegram_bot import TelegramService
@@ -31,6 +33,8 @@ class Runtime:
     worker: SignalWorker
     queue: asyncio.Queue
     telegram: TelegramService
+    brackets: BracketManager
+    bracket_watcher: BracketWatcher | None = None
     started_at_ms: int = field(default_factory=utc_now_ms)
     worker_tasks: list[asyncio.Task[None]] = field(default_factory=list)
     paused: bool = False
@@ -38,11 +42,21 @@ class Runtime:
     async def start(self) -> None:
         await self.exchange.warmup()
         await self.exchange.set_leverage(self.settings.trading_symbol, self.settings.leverage)
+        try:
+            await self.exchange.set_margin_mode(self.settings.trading_symbol, self.settings.margin_mode)
+        except Exception as exc:
+            logger.warning("Margin mode setup: %s", exc)
+            self.repository.add_event(level="warn", source="system", message=f"Margin mode setup: {exc}")
         if not self.worker_tasks or all(task.done() for task in self.worker_tasks):
             self.worker_tasks = self.worker.start(concurrency=self.settings.worker_concurrency)
+        self.bracket_watcher = BracketWatcher(self)
+        self.bracket_watcher.start()
         await self.telegram.start(self)
 
     async def shutdown(self) -> None:
+        if self.bracket_watcher is not None:
+            await self.bracket_watcher.stop()
+            self.bracket_watcher = None
         await self.telegram.stop()
         if self.worker_tasks:
             await self.worker.stop()
@@ -63,6 +77,7 @@ class Runtime:
     def system_status(self) -> dict[str, object]:
         last_error = self.worker.last_error
         telegram_running = bool(getattr(self.telegram, "_app", None) is not None)
+        bracket = self.brackets.active
         return {
             "exchange_mode": self.settings.exchange_mode,
             "paused": self.paused,
@@ -80,7 +95,20 @@ class Runtime:
             "symbol": self.settings.trading_symbol,
             "strategy": self.settings.strategy_name,
             "order_size_usdt": self.settings.order_size_usdt,
+            "order_size_mode": self.settings.order_size_mode,
+            "order_size_balance_pct": self.settings.order_size_balance_pct,
             "leverage": self.settings.leverage,
+            "margin_mode": self.settings.margin_mode,
+            "stop_loss_pct": self.settings.stop_loss_pct,
+            "take_profit_pct": self.settings.take_profit_pct,
+            "active_bracket": None
+            if bracket is None
+            else {
+                "side": bracket.side.value,
+                "stop_loss": bracket.stop_loss,
+                "take_profit": bracket.take_profit,
+                "entry_price": bracket.entry_price,
+            },
             "started_at_ms": self.started_at_ms,
             "checks": {
                 "webhook": "ok" if self.settings.webhook_ready else "warn",
@@ -140,7 +168,10 @@ def build_runtime(
     position_service = PositionService(exchange)
     signal_service = SignalService(settings, repository, queue)
     telegram = TelegramService(settings)
-    trading_engine = TradingEngine(settings, exchange, position_service, repository, notifier=telegram)
+    brackets = BracketManager()
+    trading_engine = TradingEngine(
+        settings, exchange, position_service, repository, notifier=telegram, brackets=brackets
+    )
     worker = SignalWorker(queue, trading_engine, repository, is_paused=lambda: False)
     runtime = Runtime(
         settings=settings,
@@ -152,6 +183,7 @@ def build_runtime(
         worker=worker,
         queue=queue,
         telegram=telegram,
+        brackets=brackets,
     )
     worker.is_paused = lambda: runtime.paused
     return runtime

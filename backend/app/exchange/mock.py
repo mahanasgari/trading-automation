@@ -164,6 +164,12 @@ class MockExchangeAdapter(AbstractExchangeAdapter):
             instrument = _default_instrument(symbol, leverage)
         self._instrument_by_symbol[symbol] = instrument.model_copy(update={"default_leverage": leverage}, deep=True)
 
+    async def set_margin_mode(self, symbol: str, margin_mode: str) -> None:
+        self.margin_mode = margin_mode.upper()
+        position = self._position_by_symbol.get(symbol)
+        if position is not None:
+            self._position_by_symbol[symbol] = position.model_copy(update={"margin_mode": self.margin_mode}, deep=True)
+
     def _next_order_id(self, prefix: str) -> str:
         self._order_seq += 1
         return f"mock-{prefix}-{self._order_seq:06d}"
@@ -177,7 +183,15 @@ class MockExchangeAdapter(AbstractExchangeAdapter):
             raise ExchangeError(f"missing reference price for {symbol}")
         return price
 
-    async def open_long(self, symbol: str, quantity: float, reference_price: float | None = None) -> OrderExecutionResult:
+    async def open_long(
+        self,
+        symbol: str,
+        quantity: float,
+        reference_price: float | None = None,
+        *,
+        stop_loss_price: float | None = None,
+        take_profit_price: float | None = None,
+    ) -> OrderExecutionResult:
         if quantity <= 0:
             raise ExchangeError("quantity must be positive")
         position = await self.get_position(symbol)
@@ -215,10 +229,23 @@ class MockExchangeAdapter(AbstractExchangeAdapter):
             quantity=quantity,
             execution_price=price,
             reduce_only=False,
-            raw={"order_id": order_id, "margin_used": margin},
+            raw={
+                "order_id": order_id,
+                "margin_used": margin,
+                "stop_loss_price": stop_loss_price,
+                "take_profit_price": take_profit_price,
+            },
         )
 
-    async def open_short(self, symbol: str, quantity: float, reference_price: float | None = None) -> OrderExecutionResult:
+    async def open_short(
+        self,
+        symbol: str,
+        quantity: float,
+        reference_price: float | None = None,
+        *,
+        stop_loss_price: float | None = None,
+        take_profit_price: float | None = None,
+    ) -> OrderExecutionResult:
         if quantity <= 0:
             raise ExchangeError("quantity must be positive")
         position = await self.get_position(symbol)
@@ -255,7 +282,12 @@ class MockExchangeAdapter(AbstractExchangeAdapter):
             quantity=quantity,
             execution_price=price,
             reduce_only=False,
-            raw={"order_id": order_id, "margin_used": margin},
+            raw={
+                "order_id": order_id,
+                "margin_used": margin,
+                "stop_loss_price": stop_loss_price,
+                "take_profit_price": take_profit_price,
+            },
         )
 
     async def close_position(self, symbol: str, reference_price: float | None = None) -> OrderExecutionResult:

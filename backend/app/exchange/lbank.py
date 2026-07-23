@@ -433,41 +433,98 @@ class LBankClient:
             },
         )
 
-    async def open_long(self, symbol: str, quantity: float, reference_price: float | None = None) -> OrderExecutionResult:
+    async def set_margin_mode(self, symbol: str, margin_mode: str) -> None:
+        await self._call_with_retries(self._set_margin_mode_once, symbol, margin_mode)
+
+    async def _set_margin_mode_once(self, symbol: str, margin_mode: str) -> None:
+        await self.private_request(
+            "POST",
+            self.settings.lbank_private_set_margin_mode_path,
+            json_body={
+                "symbol": symbol,
+                "productGroup": self.settings.lbank_product_group,
+                "marginMode": margin_mode.upper(),
+            },
+        )
+
+    def _open_order_body(
+        self,
+        *,
+        symbol: str,
+        side: str,
+        position_side: str,
+        quantity: float,
+        reference_price: float | None,
+        stop_loss_price: float | None,
+        take_profit_price: float | None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "symbol": symbol,
+            "productGroup": self.settings.lbank_product_group,
+            "side": side,
+            "positionSide": position_side,
+            "orderType": "MARKET",
+            "volume": quantity,
+            "quantity": quantity,
+            "reduceOnly": False,
+            "marginMode": self.settings.margin_mode.upper(),
+            "referencePrice": reference_price,
+        }
+        if stop_loss_price is not None:
+            body["stopLossPrice"] = stop_loss_price
+            body["slTriggerPrice"] = stop_loss_price
+        if take_profit_price is not None:
+            body["takeProfitPrice"] = take_profit_price
+            body["tpTriggerPrice"] = take_profit_price
+        return body
+
+    async def open_long(
+        self,
+        symbol: str,
+        quantity: float,
+        reference_price: float | None = None,
+        *,
+        stop_loss_price: float | None = None,
+        take_profit_price: float | None = None,
+    ) -> OrderExecutionResult:
         payload = await self._call_with_retries(
             self.private_request,
             "POST",
             self.settings.lbank_private_order_path,
-            json_body={
-                "symbol": symbol,
-                "productGroup": self.settings.lbank_product_group,
-                "side": "BUY",
-                "positionSide": "LONG",
-                "orderType": "MARKET",
-                "volume": quantity,
-                "quantity": quantity,
-                "reduceOnly": False,
-                "referencePrice": reference_price,
-            },
+            json_body=self._open_order_body(
+                symbol=symbol,
+                side="BUY",
+                position_side="LONG",
+                quantity=quantity,
+                reference_price=reference_price,
+                stop_loss_price=stop_loss_price,
+                take_profit_price=take_profit_price,
+            ),
         )
         return self._normalize_order_result(payload, symbol=symbol, side=PositionSide.LONG, quantity=quantity, reduce_only=False)
 
-    async def open_short(self, symbol: str, quantity: float, reference_price: float | None = None) -> OrderExecutionResult:
+    async def open_short(
+        self,
+        symbol: str,
+        quantity: float,
+        reference_price: float | None = None,
+        *,
+        stop_loss_price: float | None = None,
+        take_profit_price: float | None = None,
+    ) -> OrderExecutionResult:
         payload = await self._call_with_retries(
             self.private_request,
             "POST",
             self.settings.lbank_private_order_path,
-            json_body={
-                "symbol": symbol,
-                "productGroup": self.settings.lbank_product_group,
-                "side": "SELL",
-                "positionSide": "SHORT",
-                "orderType": "MARKET",
-                "volume": quantity,
-                "quantity": quantity,
-                "reduceOnly": False,
-                "referencePrice": reference_price,
-            },
+            json_body=self._open_order_body(
+                symbol=symbol,
+                side="SELL",
+                position_side="SHORT",
+                quantity=quantity,
+                reference_price=reference_price,
+                stop_loss_price=stop_loss_price,
+                take_profit_price=take_profit_price,
+            ),
         )
         return self._normalize_order_result(payload, symbol=symbol, side=PositionSide.SHORT, quantity=quantity, reduce_only=False)
 
@@ -600,11 +657,58 @@ class LBankExchangeAdapter(AbstractExchangeAdapter):
     async def set_leverage(self, symbol: str, leverage: int) -> None:
         await self.client.set_leverage(symbol, leverage)
 
-    async def open_long(self, symbol: str, quantity: float, reference_price: float | None = None) -> OrderExecutionResult:
-        return await self.client.open_long(symbol, quantity, reference_price=reference_price)
+    async def set_margin_mode(self, symbol: str, margin_mode: str) -> None:
+        try:
+            await self.client.set_margin_mode(symbol, margin_mode)
+        except Exception as exc:
+            logger.warning(
+                "set_margin_mode best-effort failed (%s); ensure CROSS/ISOLATED in LBank UI: %s",
+                margin_mode,
+                exc,
+            )
+            try:
+                position = await self.get_position(symbol)
+            except Exception:
+                return
+            if position.margin_mode and position.margin_mode.upper() != margin_mode.upper():
+                raise ConfigurationError(
+                    f"Margin mode mismatch after set attempt: exchange={position.margin_mode} settings={margin_mode}. "
+                    "Set Cross/Isolated in the LBank futures UI, then restart."
+                ) from exc
 
-    async def open_short(self, symbol: str, quantity: float, reference_price: float | None = None) -> OrderExecutionResult:
-        return await self.client.open_short(symbol, quantity, reference_price=reference_price)
+    async def open_long(
+        self,
+        symbol: str,
+        quantity: float,
+        reference_price: float | None = None,
+        *,
+        stop_loss_price: float | None = None,
+        take_profit_price: float | None = None,
+    ) -> OrderExecutionResult:
+        return await self.client.open_long(
+            symbol,
+            quantity,
+            reference_price=reference_price,
+            stop_loss_price=stop_loss_price,
+            take_profit_price=take_profit_price,
+        )
+
+    async def open_short(
+        self,
+        symbol: str,
+        quantity: float,
+        reference_price: float | None = None,
+        *,
+        stop_loss_price: float | None = None,
+        take_profit_price: float | None = None,
+    ) -> OrderExecutionResult:
+        return await self.client.open_short(
+            symbol,
+            quantity,
+            reference_price=reference_price,
+            stop_loss_price=stop_loss_price,
+            take_profit_price=take_profit_price,
+        )
 
     async def close_position(self, symbol: str, reference_price: float | None = None) -> OrderExecutionResult:
         return await self.client.close_position(symbol, reference_price=reference_price)
